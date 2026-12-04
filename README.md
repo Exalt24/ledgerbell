@@ -108,11 +108,11 @@ ledgerbell status
 ## Tests
 
 ```
-python -m pytest              # 271 tests, about three minutes
+python -m pytest              # 324 tests, about three minutes
 python scripts/mutants.py     # removes one guard at a time in a temp copy
 ```
 
-The tests drive the real client over HTTP against the test server, which is written from Alpaca's public documentation: orders with stops, a duplicate order id, a 401, paging through bars, stops firing on a moving tape, the loss limit tripping the kill switch, a broker that is down while the kill switch engages, alerts to a real local webhook, and the command line end to end. Local stand-ins cover options, Finnhub, Airtable, Polygon and Twilio. The mutation run breaks 86 guards one at a time (each risk rule and each option rule, the exit stop, the kill file written first, the paper host check, the key handling of each provider and more): 86 caught, 0 survived, 0 stale anchors ([output](docs/mutation-run-captured.txt), which keeps the first run where one survived and the test it led to).
+The tests drive the real client over HTTP against the test server, which is written from Alpaca's public documentation: orders with stops, a duplicate order id, a 401, paging through bars, stops firing on a moving tape, the loss limit tripping the kill switch, a broker that is down while the kill switch engages, alerts to a real local webhook, and the command line end to end. Local stand-ins cover options, Finnhub, Airtable, Polygon and Twilio. The mutation run breaks 86 guards one at a time (each risk rule and each option rule, the exit stop, the kill file written first, the paper host check, each provider's key handling): 86 caught, 0 survived, 0 stale anchors ([output](docs/mutation-run-captured.txt), which keeps the first run where one survived and the test it led to); seven backtest guards added since are caught too.
 
 ## Run against a real Alpaca paper account
 
@@ -127,7 +127,7 @@ On a Monday evening with the market closed, `scripts/paper_check.py` and the rou
 * The Polygon provider and the Twilio text alert have only been run against local stand-ins written from the vendors' documentation. Polygon's free plan allows five calls a minute and a routine makes about ten for a five symbol watchlist, so on that plan some calls get a 429, the routine falls back to Alpaca's bars and bar closes for them and the ledger says so.
 * Market holidays are handled by asking Alpaca's clock, not by a calendar here.
 * The email alert is tested over a real SMTP conversation with a small local mail server (no login or TLS); it has not been sent through a hosted mail provider. The webhook alert is tested over HTTP, and the text alert over HTTP against the Twilio stand-in.
-* The backtest is one run of one rule on one stretch of daily bars, with no fees, no slippage and no dividends beyond what the adjusted bars hold. It describes the past and says nothing about what the rule will do next.
+* The backtest is one run of one rule on one stretch of daily bars, with no fees and no slippage. It describes the past, not what the rule will do next.
 * Nothing here is investment advice.
 
 ## Next

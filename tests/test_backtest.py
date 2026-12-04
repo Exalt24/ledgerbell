@@ -102,6 +102,18 @@ def test_a_day_down_by_the_loss_limit_takes_no_new_buys():
     assert all(t.symbol != "BBB" for t in result.trades)
 
 
+def test_the_loss_limit_is_against_yesterdays_close_not_the_starting_equity():
+    strat = StrategyRules(watchlist=("AAA", "BBB"), sma_days=3)
+    risk = RiskRules(max_position_pct=100.0, max_open_positions=2, daily_loss_limit_pct=2.0, stop_loss_pct=50.0, entry_pct=50.0)
+    # AAA is bought and rises, then falls 2.4 percent in a day while the account is still above where it started
+    a = bars_for([flat(10), flat(10), flat(10), (10, 12, 10, 12), (12, 13, 12, 13), (13, 13, 13, 13), (13, 13, 12.4, 12.4), (12.4, 12.4, 12.4, 12.4)])
+    b = bars_for([flat(10), flat(10), flat(10), flat(10), flat(10), flat(10), (10, 12, 10, 12), (12, 12, 12, 12)])
+    result = backtest.run({"AAA": a, "BBB": b}, risk, strat)
+    assert result.curve[6][1] > result.start_equity
+    assert any(reason.startswith("daily loss limit") for reason in result.refused)
+    assert all(t.symbol != "BBB" for t in result.trades)
+
+
 def test_drawdown_win_rate_and_return_are_read_off_the_curve_and_the_trades():
     result = backtest.Result(
         100.0, 110.0, "2025-01-02", "2025-01-06",
