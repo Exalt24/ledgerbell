@@ -45,6 +45,14 @@ MUTANTS = [
     ("dashboard.py", "html escaping", "return html.escape(str(x), quote=True)", "return str(x)"),
     ("strategy.py", "sell below the average", "if last < mean:", "if last > mean:"),
     ("cli.py", "unkill needs --yes", "        if not args.yes:", "        if False:"),
+    # -- the backtest: no look-ahead, the gateway decides, stops fill honestly, the books close
+    ("backtest.py", "a decision fills at the next open, not the signal close", 'fill = float(row["o"])', 'fill = float(row["c"])'),
+    ("backtest.py", "a stop is hit when the low reaches it", 'if row is not None and float(row["l"]) <= held[symbol]["stop"]:', "if False:"),
+    ("backtest.py", "a gap below the stop fills at the open", 'min(float(row["o"]), held[symbol]["stop"])', 'held[symbol]["stop"]'),
+    ("backtest.py", "the gateway can refuse a backtest order", "            if not verdict.allowed:", "            if False:"),
+    ("backtest.py", "an open position is closed at the end", 'close_out(symbol, last_day, last_close[symbol], "end")', "pass"),
+    ("backtest.py", "drawdown is the worst fall from a peak", "worst = min(worst, 100.0 * (equity / peak - 1.0))", "worst = max(worst, 100.0 * (equity / peak - 1.0))"),
+    ("backtest.py", "the loss limit compares with yesterday's close", "        last_equity = equity\n", "        last_equity = start_equity\n"),
     # -- the options leg: one entry per rule of the gateway, plus the exit rule, the reads and the new services
     ("risk.py", "options off in the config refuses", "    if not rules.enabled:\n        return OptionVerdict", "    if False:\n        return OptionVerdict"),
     ("risk.py", "kill switch refuses an option entry", "    if kill_engaged:  # the option leg obeys the kill switch too", "    if False:  # the option leg obeys the kill switch too"),

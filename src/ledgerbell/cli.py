@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 from . import config as cfgmod
-from . import dashboard, heartbeat, options, standin
+from . import backtest, dashboard, heartbeat, options, standin
 from .agent import ClaudeCodeRunner
 from .alerts import Notifier
 from .alpaca import AlpacaClient, AlpacaError
@@ -50,6 +51,11 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("symbol")
     h = sub.add_parser("heartbeat", help="write the status file for the Netlify status function (no broker keys needed, no account figures in it)")
     h.add_argument("--out", default="netlify/site/status.json")
+    b = sub.add_parser("backtest", help="replay the example rule over Alpaca's saved daily bars through the risk gateway (read only)")
+    b.add_argument("--symbols", nargs="+", help="symbols to replay, default is the configured watchlist")
+    b.add_argument("--days", type=int, default=500, help="how many trading days of history to replay")
+    b.add_argument("--equity", type=float, default=100_000.0, help="starting equity for the replay")
+    b.add_argument("--trades", action="store_true", help="also print every trade")
     s = sub.add_parser("standin", help="start the local stand-in Alpaca server")
     s.add_argument("--port", type=int, default=8765)
     return p
@@ -120,6 +126,15 @@ def _command(args: argparse.Namespace, cfg: cfgmod.Config, desk: Desk) -> int:
         print(f"{symbol} last {spot:.2f}; {len(rows)} tradable contracts expiring {lo} to {hi}, strikes within 10 percent; feed {cfg.options.feed}")
         for contract, snap in rows[: args.rows]:
             print("  " + options.describe(contract, snap))
+        return 0
+    if args.cmd == "backtest":
+        symbols = [x.upper() for x in args.symbols] if args.symbols else list(cfg.strategy.watchlist)
+        bars = desk.data.daily_bars(symbols, limit=args.days)
+        result = backtest.run(bars, cfg.risk, dataclasses.replace(cfg.strategy, watchlist=tuple(symbols)), args.equity)
+        print(backtest.report(result, symbols))
+        if args.trades:
+            for t in result.trades:
+                print(f"  {t.symbol} {t.qty} shares, in {t.entry_date} at {t.entry_price:.2f}, out {t.exit_date} at {t.exit_price:.2f} ({t.exit_reason}), {t.pnl_pct:+.2f}%")
         return 0
     if args.cmd == "dashboard":
         html = dashboard.render(desk.client.account(), desk.client.positions(), desk.ledger.read(limit=40), desk.kill_info())

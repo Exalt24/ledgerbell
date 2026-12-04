@@ -1,0 +1,7 @@
+$ ledgerbell backtest --days 500   (paper account market data, the example config, saved 2026-12-05)
+backtest of the example rule on SPY, QQQ, AAPL, MSFT, NVDA, 2024-12-06 to 2026-12-04
+start equity 100,000.00, end equity 101,361.52, return +1.36%
+max drawdown -1.82% (closing marks)
+trades 153, win rate 30.7%, average trade +0.39%, stopped out 35
+equal weight buy and hold of the same symbols over the same days: +18.74%
+decisions on the close, fills at the next open, stops fill at the stop or the open on a gap, no fees or slippage, one run on one stretch of history: this describes the past and promises nothing.
