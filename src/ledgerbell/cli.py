@@ -134,7 +134,10 @@ def _command(args: argparse.Namespace, cfg: cfgmod.Config, desk: Desk) -> int:
         print(backtest.report(result, symbols))
         if args.trades:
             for t in result.trades:
-                print(f"  {t.symbol} {t.qty} shares, in {t.entry_date} at {t.entry_price:.2f}, out {t.exit_date} at {t.exit_price:.2f} ({t.exit_reason}), {t.pnl_pct:+.2f}%")
+                print(
+                    f"  {t.symbol} {t.qty} shares, in {t.entry_date} at {t.entry_price:.2f}, "
+                    f"out {t.exit_date} at {t.exit_price:.2f} ({t.exit_reason}), {t.pnl_pct:+.2f}%"
+                )
         return 0
     if args.cmd == "dashboard":
         html = dashboard.render(desk.client.account(), desk.client.positions(), desk.ledger.read(limit=40), desk.kill_info())
