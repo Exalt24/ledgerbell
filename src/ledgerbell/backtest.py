@@ -69,6 +69,19 @@ class Result:
         return worst
 
     @property
+    def sharpe_ratio(self) -> float | None:
+        """Annualised Sharpe ratio of the daily equity changes: mean over sample standard deviation, times the square
+        root of 252 trading days, with a risk free rate of zero. None when there are fewer than 5 daily changes or the
+        equity never moved (no variance), because a ratio over a handful of days or a flat line says nothing."""
+        points = [self.start_equity] + [equity for _, equity in self.curve]
+        changes = [b / a - 1.0 for a, b in zip(points, points[1:], strict=False) if a > 0]
+        if len(changes) < 5:
+            return None
+        mean = sum(changes) / len(changes)
+        var = sum((c - mean) ** 2 for c in changes) / (len(changes) - 1)
+        return None if var <= 0 else mean / math.sqrt(var) * math.sqrt(252)
+
+    @property
     def win_rate_pct(self) -> float | None:
         return None if not self.trades else 100.0 * sum(1 for t in self.trades if t.pnl > 0) / len(self.trades)
 
@@ -182,10 +195,11 @@ def report(result: Result, symbols: list[str]) -> str:
     wr = "no closed trades" if result.win_rate_pct is None else f"{result.win_rate_pct:.1f}%"
     avg = "n/a" if result.avg_trade_pct is None else f"{result.avg_trade_pct:+.2f}%"
     bench = "n/a" if result.benchmark_pct is None else f"{result.benchmark_pct:+.2f}%"
+    sharpe = "n/a (too few days or a flat curve)" if result.sharpe_ratio is None else f"{result.sharpe_ratio:.2f}"
     lines = [
         f"backtest of the example rule on {', '.join(symbols)}, {result.first_date} to {result.last_date}",
         f"start equity {result.start_equity:,.2f}, end equity {result.end_equity:,.2f}, return {result.return_pct:+.2f}%",
-        f"max drawdown {result.max_drawdown_pct:.2f}% (closing marks)",
+        f"max drawdown {result.max_drawdown_pct:.2f}% (closing marks), Sharpe ratio {sharpe} (daily changes, 252 days a year, risk free rate 0)",
         f"trades {len(result.trades)}, win rate {wr}, average trade {avg}, stopped out {result.stopped()}",
         f"equal weight buy and hold of the same symbols over the same days: {bench}",
     ]

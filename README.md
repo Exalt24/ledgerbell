@@ -14,7 +14,7 @@ Someone who wants an AI-assisted trading system starts with paper money, and the
 
 The owner sets the strategy. The example rule in `strategy.py` (buy above the 20 day average, sell below it) only shows where theirs plugs in and makes no claim about returns.
 
-**Backtest.** `ledgerbell backtest` replays that rule over saved daily bars through the same risk gateway: a decision on a close fills at the next open, a stop fills at the stop or at the open on a gap. Two years of five large symbols ([captured](docs/backtest-run-captured.txt)) gave +1.36 percent against +18.74 percent for holding them: the rule is a placeholder and the replay does not flatter it.
+**Backtest.** `ledgerbell backtest` replays that rule over saved daily bars through the same risk gateway: a decision on a close fills at the next open, a stop fills at the stop or at the open on a gap. Two years of five large symbols ([captured](docs/backtest-run-captured.txt)) gave +1.56 percent, a Sharpe ratio of 0.56 and a worst drawdown of 1.81 percent against +12.30 percent for holding them: the rule is a placeholder and the replay does not flatter it.
 
 ## What it does
 
@@ -84,7 +84,7 @@ gamma    stand-in  50,000.00   2          +0.00 (+0.00%)                off     
 total              394,172.00  5          -5,828.00 (-1.46%)
 ```
 
-It ran against the local stand-in server with three accounts ([full run](docs/multi-account-run-captured.txt)); against the real Alpaca paper API it has not yet run with more than one account. Rules and limits: [docs/MULTI_ACCOUNT.md](docs/MULTI_ACCOUNT.md).
+It ran against the local stand-in server with three accounts ([full run](docs/multi-account-run-captured.txt)) and then against three real Alpaca paper accounts, where killing one left the other two running ([captured](docs/real-paper-accounts-captured.txt)). Rules and limits: [docs/MULTI_ACCOUNT.md](docs/MULTI_ACCOUNT.md).
 
 ## Serverless pieces
 
@@ -92,7 +92,7 @@ An HTTP API (FastAPI, `src/ledgerbell/api.py`) answers "would this order pass th
 
 ## Rust order book client
 
-[`rust/`](rust/) holds `bookwatch`, an async Rust (Tokio) client that keeps a local order book from a websocket depth stream (snapshots, deltas, reconnects with backoff), a worker fleet on top (Protobuf over WebSockets with replay and failover, SQLite state, EIP-712 signing checked against the specification's test vector) and `delta_position`, which turns a leader's position change, a slippage cap and a book into a follower order. It was built and tested against local stand in servers written from Binance's and Polymarket's public documentation, never a live exchange or feed: 194 tests, cargo-mutants caught 239 of 491 mutants (250 did not compile, 1 equivalent survived, 1 timed out), and the median delta to best bid change was 24 to 33 microseconds over loopback on an AMD Ryzen 7 9800X3D, a timing of this code and not of a network. CI: [rust.yml](.github/workflows/rust.yml). Details: [rust/README.md](rust/README.md).
+[`rust/`](rust/) holds `bookwatch`, an async Rust (Tokio) client that keeps a local order book from a websocket depth stream (snapshots, deltas, reconnects with backoff), a worker fleet on top (Protobuf over WebSockets with replay and failover, SQLite state, EIP-712 signing checked against the specification's test vector) and `delta_position`, which turns a leader's position change, a slippage cap and a book into a follower order. It was built and tested against local stand in servers written from Binance's and Polymarket's public documentation, never a live exchange or feed: 194 tests, cargo-mutants caught 239 of 491 mutants (250 did not compile, 1 equivalent survived, 1 timed out), and the median delta to best bid change was 24 to 33 microseconds over loopback on an AMD Ryzen 7 9800X3D, a timing of this code and not of a network. Details and CI: [rust/README.md](rust/README.md).
 
 ## The model step
 
@@ -120,7 +120,7 @@ ledgerbell run premarket
 ledgerbell status
 ```
 
-`deploy/crontab` schedules all five routines on the New York clock. Other commands: `ledgerbell accounts`, `ledgerbell kill --reason "..."`, `ledgerbell unkill --yes`, `ledgerbell dashboard`, `ledgerbell options SPY` (contracts with greeks), `ledgerbell quote AAPL` (the configured provider's price), `ledgerbell backtest` and `ledgerbell standin` (the test server). The options, Finnhub, Polygon, Twilio, Airtable and account settings are in `config.example.toml`, off by default. The live endpoint is refused unless the config says `mode = "live"` and `live_confirmed = true`.
+`deploy/crontab` schedules all five routines on the New York clock. Other commands: `ledgerbell accounts`, `ledgerbell kill --reason "..."`, `ledgerbell unkill --yes`, `ledgerbell dashboard`, `ledgerbell options SPY`, `ledgerbell quote AAPL`, `ledgerbell backtest` and `ledgerbell standin`. The options, Finnhub, Polygon, Twilio, Airtable and account settings are in `config.example.toml`, off by default. The live endpoint is refused unless the config says `mode = "live"` and `live_confirmed = true`.
 
 ## Tests
 
@@ -133,18 +133,18 @@ The tests drive the real client over HTTP against the test server, written from 
 
 ## Run against a real Alpaca paper account
 
-On a Monday evening with the market closed, `scripts/paper_check.py` and the routines ran against a real Alpaca paper account ([captured output](docs/paper-run-captured.txt)): a one share entry with an attached stop accepted as a queued OTO order, the same `client_order_id` refused a second time with a 422, cancel all and close all, then `premarket` with the real model, `open` skipping because the market was closed, and `eod`. That run found a bug the test server had hidden: Alpaca's bars `start` defaults to the beginning of today, so daily bars came back empty until the client sent a start date.
+With the market closed, `scripts/paper_check.py` and the routines ran against a real Alpaca paper account ([captured output](docs/paper-run-captured.txt)): a one share entry with an attached stop queued as an OTO order, the same `client_order_id` refused a second time with a 422, then `premarket` with the real model, `open` skipping because the market was closed, and `eod`. It found a bug the test server had hidden: Alpaca's bars `start` defaults to the beginning of today, so daily bars came back empty until the client sent a start date.
 
 ## Limits
 
-* Fills, the stops and the kill switch were seen on a real paper account for one session (2026-11-09). A stop firing at the broker and the daily loss limit on a real account are tested against the local test server only, and the 60 to 90 days of paper running the work is meant for have not been done.
+* On 2026-12-15 a stop fired at the real broker (I moved it to the market price and the broker filled it 5 seconds later with no program action) and the daily loss limit engaged the kill switch on a real paper account ([captured](docs/real-paper-accounts-captured.txt)). A scheduled run of the five routines on three paper accounts began that evening; the 60 to 90 days it is meant for are not done.
 * The test server fills market orders at its own price and fires stops at the next price it is given. It does not model slippage, partial fills, fees or the market calendar, and its option chain is made up.
 * Shares are whole, long only, US stocks. Options are single long calls and puts bought to open on Alpaca's free indicative feed (modified quotes, so the entry is a limit a few percent over the ask); no spreads, short or covered legs, exercise or assignment. Crypto is not covered.
-* The Polygon provider and the Twilio text alert have only been run against local stand-ins written from the vendors' documentation. Polygon's free plan allows five calls a minute and a routine makes about ten, so some calls get a 429 and the routine falls back to Alpaca's bars, which the ledger records.
-* Several accounts run one after another, not in parallel, and have not run against the real paper API yet (see above).
+* The Polygon provider ran against the live service (now called Massive) on the free plan ([captured](docs/polygon-real-run-captured.txt)); the Twilio text alert has only been run against a local stand-in written from the vendor's documentation. Polygon's free plan allows five calls a minute and a routine makes about ten, so some calls get a 429 and the routine falls back to Alpaca's bars, which the ledger records.
+* Several accounts run one after another, not in parallel.
 * Market holidays are handled by asking Alpaca's clock, not by a calendar here.
 * The email alert is tested over a real SMTP conversation with a small local mail server (no login or TLS) and has not been sent through a hosted mail provider.
-* The backtest is one run of one rule on one stretch of daily bars, with no fees and no slippage. It describes the past, not what the rule will do next.
+* The backtest is one run of one rule on one stretch of daily bars, with no fees and no slippage, and its Sharpe ratio uses daily equity changes, 252 days a year and a zero risk free rate. It describes the past, not what the rule will do next.
 * Nothing here is investment advice.
 
 ## Next

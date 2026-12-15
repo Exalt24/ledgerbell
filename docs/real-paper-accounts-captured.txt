@@ -1,0 +1,54 @@
+ledgerbell on three real Alpaca paper accounts, captured 2026-12-15 (Philippine evening, the New York session of the same day).
+The three accounts are separate paper accounts under one login: "core" (the original one, about 100,000), "income" (50,000) and
+"growth" (25,000). Each has its own API key pair; the keys are read from a file outside the repo into environment variables inside the
+process and are never printed. The code run is the committed code at the time (no edits made to get a pass).
+
+=== 1. ledgerbell accounts, config.toml with three [[accounts]] tables ===
+account  mode   equity      positions  day P&L vs yesterday's close  kill switch  last routine
+core     paper  99,925.30   0          +0.00 (+0.00%)                off          none yet
+income   paper  49,998.85   0          -1.15 (-0.00%)                off          none yet
+growth   paper  25,000.00   0          +0.00 (+0.00%)                off          none yet
+total           174,924.15  0          -1.15 (-0.00%)
+
+=== 2. One account killed on the real broker, the others untouched ===
+$ ledgerbell kill --account growth --reason "isolation check on the real paper accounts"      (exit 0)
+[growth] kill switch engaged
+accounts afterwards: core off, income off, growth ENGAGED
+$ ledgerbell run midday --account income --no-model      (exit 0)
+[income] midday: done: 0 positions near their stop
+$ ledgerbell run midday --account growth --no-model      (exit 3)
+[growth] midday: skipped: kill switch is engaged
+$ ledgerbell unkill --yes --account growth      (exit 0)
+[growth] kill switch cleared
+accounts afterwards: all three off; income "midday done", growth "midday skipped"
+
+=== 3. A stop that fires at the broker (income account, SPY, market open) ===
+The gateway sized and sent an entry through Desk.execute: 3 shares, an Alpaca OTO order with a stop leg attached at 3 percent
+under the fill (stop 678.75). The entry filled at 699.866667. To let the market reach the stop within seconds, the same stop leg
+was then moved to 699.85 with Alpaca's replace call. ledgerbell did nothing after that.
+Broker order history (Alpaca's own records, created_at in UTC):
+  14:43:17  buy  market  filled  qty 3  avg 699.866667  filled_at 14:43:19   client_order_id lb-stopchk345794-2026-12-15-SPY-buy
+    leg: 14:43:22  sell  stop  FILLED  qty 3  avg 699.863333  stop 699.85  filled_at 14:43:27   (the replacement of the original stop leg)
+The broker filled the stop 5 seconds after the replace, and the account was flat with no program action. A note on the capture:
+the test script polled the order id from before the replace, and Alpaca gives a replacement a new id, so the script printed
+"the stop did not fire in 240 s"; the broker history above is the record and shows it did.
+
+=== 4. The daily loss limit engages the kill switch on the real account (income, SPY) ===
+A 3 share entry filled at 699.40 (14:47:27). The account was already down against yesterday's close (day -0.00232 percent), so the
+loss limit for this run was set to half of that, 0.00116 percent, to make the breach real without risking anything.
+  enforce_loss_limit engaged the kill switch: True; the KILL file was present
+  the kill sent a market sell for all 3 shares at 14:47:33; the broker filled 1 share at 699.44 one second later
+  a new buy afterwards: allowed False, reasons ['kill switch is engaged']
+  ledger events: ['kill_engaged', 'order_refused']
+Broker order history:
+  14:47:27  buy  market  filled  qty 3  avg 699.40   (the entry; its attached stop leg was cancelled by the kill, as designed)
+  14:47:33  sell market  canceled qty 3  filled 1  avg 699.44   (the kill's close order)
+  14:47:34  my cleanup at the end of the test cancelled what was left of that order and closed the other 2 shares:
+  14:47:34  sell market  filled  qty 2  avg 699.37  filled_at 14:47:36
+So the close order went out at once and had started to fill; the test's own cleanup finished it. Paper market orders fill within
+seconds to a few minutes, which is why the printed state right after the kill still showed the position.
+
+=== 5. A repeated order id is refused by the broker ===
+A test run reused a routine name on the same day, so the second entry carried the same client_order_id as an earlier one. Alpaca
+answered "alpaca 422: client_order_id must be unique" and ledgerbell reported the order as not submitted. This is the rerun guard
+described in the README, seen on the real service.

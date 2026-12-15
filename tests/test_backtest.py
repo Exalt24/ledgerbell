@@ -129,6 +129,33 @@ def test_drawdown_win_rate_and_return_are_read_off_the_curve_and_the_trades():
     assert result.stopped() == 1
 
 
+def test_sharpe_ratio_is_the_annualised_mean_over_the_sample_deviation_of_daily_changes():
+    curve = [("d1", 101.0), ("d2", 100.0), ("d3", 102.0), ("d4", 103.0), ("d5", 101.0), ("d6", 104.0)]
+    result = backtest.Result(100.0, 104.0, "d1", "d6", [], curve)
+    changes = [101 / 100 - 1, 100 / 101 - 1, 102 / 100 - 1, 103 / 102 - 1, 101 / 103 - 1, 104 / 101 - 1]
+    mean = sum(changes) / 6
+    sd = (sum((c - mean) ** 2 for c in changes) / 5) ** 0.5
+    assert result.sharpe_ratio == pytest.approx(mean / sd * 252**0.5)
+    assert result.sharpe_ratio > 0
+    losing = backtest.Result(100.0, 96.0, "d1", "d6", [], [(d, 200.0 - e) for d, e in curve])
+    assert losing.sharpe_ratio < 0  # a falling curve reads negative, not zero
+
+
+def test_sharpe_ratio_is_none_for_too_few_days_or_a_flat_curve():
+    short = backtest.Result(100.0, 103.0, "d1", "d3", [], [("d1", 101.0), ("d2", 102.0), ("d3", 103.0)])
+    assert short.sharpe_ratio is None  # 3 daily changes say nothing
+    flat_curve = backtest.Result(100.0, 100.0, "d1", "d7", [], [(f"d{i}", 100.0) for i in range(1, 8)])
+    assert flat_curve.sharpe_ratio is None  # no variance, no ratio
+    assert "Sharpe ratio n/a" in backtest.report(flat_curve, ["AAA"])
+
+
+def test_the_report_prints_the_sharpe_ratio_when_there_is_one():
+    rows = [(10 + i % 3, 11 + i % 3, 9 + i % 3, 10 + (i * 2) % 5) for i in range(12)]
+    result = backtest.run({"AAA": bars_for(rows)}, RISK, STRAT)
+    if result.sharpe_ratio is not None:
+        assert f"Sharpe ratio {result.sharpe_ratio:.2f}" in backtest.report(result, ["AAA"])
+
+
 def test_no_trades_means_no_win_rate_not_a_zero():
     result = backtest.run({"AAA": bars_for([flat(10)] * 6)}, RISK, STRAT)
     assert result.trades == [] and result.win_rate_pct is None

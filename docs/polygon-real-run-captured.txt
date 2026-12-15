@@ -1,0 +1,6 @@
+ledgerbell PolygonData against the live Massive API (Polygon.io renamed itself Massive), captured 2026-12-15 at 22:37 Philippine time, market open in New York.
+Run on the free plan with a key from a new account, from the committed client (src/ledgerbell/marketdata.py, PolygonData) with base url https://api.massive.com.
+The key is read from a file outside the repo and never printed. Nothing was changed in the client to make it pass.
+quote(SPY): price 697.43, high 711.64, low 697.33, open 707.55, at 2026-12-14 02:00:00+00:00, source polygon
+unknown ticker refused as expected: polygon 404: no quote for NOTATICKERZZ
+daily_bars(SPY, 20): 20 rows, first 2026-11-16T05:00:00Z, last 2026-12-14T02:00:00Z, last close 697.43
