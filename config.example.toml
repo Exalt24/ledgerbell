@@ -53,3 +53,24 @@ polygon_url = "https://api.massive.com" # Polygon.io is now Massive; https://api
 enabled = false
 base_id = ""                            # python scripts/airtable_setup.py makes the table and prints the ids
 table = "Ledgerbell run log (test)"     # a table name or a table id
+
+# Several accounts under one install (optional). With no [[accounts]] table there is one account, named "default", keyed by
+# APCA_API_KEY_ID and APCA_API_SECRET_KEY, exactly as above. Each table below is one Alpaca paper account with its own ledger,
+# its own KILL file and its own order ids. key_env and secret_env are the NAMES of environment variables; the keys themselves
+# are never written in this file. A setting left out falls back to the shared [risk] and [strategy] values above.
+#
+# [[accounts]]
+# name = "swing"                          # letters, digits and dashes, up to 24
+# key_env = "ALPACA_SWING_KEY"
+# secret_env = "ALPACA_SWING_SECRET"
+#
+# [[accounts]]
+# name = "small"
+# key_env = "ALPACA_SMALL_KEY"
+# secret_env = "ALPACA_SMALL_SECRET"
+# max_position_pct = 2.0                  # overrides: max_position_pct, max_open_positions, daily_loss_limit_pct, watchlist
+# daily_loss_limit_pct = 1.0
+# watchlist = ["SPY", "QQQ"]
+#
+# [portfolio]                             # optional: all accounts together down this much since yesterday's close engages the global kill
+# daily_loss_limit_pct = 3.0

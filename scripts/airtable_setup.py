@@ -53,14 +53,19 @@ def call(method: str, path: str, body: dict | None = None, base_url: str = API) 
         return resp.status_code, {}
 
 
-def ensure_table(base_id: str) -> str:
+def table_fields(with_account: bool) -> list[dict]:
+    """One extra text column when the install runs several accounts: the run log then says which account each row is about."""
+    return FIELDS + ([{"name": "Account", "type": "singleLineText"}] if with_account else [])
+
+
+def ensure_table(base_id: str, with_account: bool = False) -> str:
     status, data = call("GET", f"/v0/meta/bases/{base_id}/tables")
     if status != 200:
         sys.exit(f"could not read the base's tables ({status}): {data}")
     found = next((t for t in data["tables"] if t["name"] == NAME), None)
     if found:
         return found["id"]
-    status, data = call("POST", f"/v0/meta/bases/{base_id}/tables", {"name": NAME, "fields": FIELDS})
+    status, data = call("POST", f"/v0/meta/bases/{base_id}/tables", {"name": NAME, "fields": table_fields(with_account)})
     if status != 200:
         sys.exit(f"could not create the table ({status}): {data}")
     return data["id"]
@@ -70,6 +75,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base-id", help="add the table to this base")
     ap.add_argument("--workspace", help="make a base named like the table in this workspace")
+    ap.add_argument("--with-account", action="store_true", help="add an Account column (needed when the config has more than one [[accounts]] table; an existing table needs the column added by hand)")
     args = ap.parse_args()
     base_id = args.base_id
     if not base_id:
@@ -78,13 +84,13 @@ def main() -> int:
         if existing:
             base_id = existing["id"]
         elif args.workspace:
-            status, data = call("POST", "/v0/meta/bases", {"name": NAME, "workspaceId": args.workspace, "tables": [{"name": NAME, "fields": FIELDS}]})
+            status, data = call("POST", "/v0/meta/bases", {"name": NAME, "workspaceId": args.workspace, "tables": [{"name": NAME, "fields": table_fields(args.with_account)}]})
             if status != 200:
                 sys.exit(f"could not create the base ({status}): {data}")
             base_id = data["id"]
         else:
             sys.exit("pass --base-id (add the table to a base) or --workspace (make a base)")
-    print(json.dumps({"baseId": base_id, "tableId": ensure_table(base_id), "table": NAME}))
+    print(json.dumps({"baseId": base_id, "tableId": ensure_table(base_id, args.with_account), "table": NAME}))
     return 0
 
 
