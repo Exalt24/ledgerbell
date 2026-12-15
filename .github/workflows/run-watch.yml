@@ -1,0 +1,49 @@
+name: Run watch
+
+# The paper run on the three accounts is a scheduled task on one PC. It appends a line to docs/paper-run-record.csv after each
+# trading day's end of day routine and pushes it. This check runs once a day on GitHub, off that PC, and fails when the newest line
+# is more than 4 days old (a weekend plus a market holiday is 4), so a stopped run turns into a failed run notification by email.
+
+on:
+  schedule:
+    - cron: "30 3 * * 2-6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the newest record line
+        run: |
+          python3 - <<'PY'
+          import csv, sys
+          from datetime import date, datetime, timezone
+          START, END, MAX_AGE = date(2026, 12, 15), date(2027, 3, 31), 4
+          today = datetime.now(timezone.utc).date()
+          if today > END:
+              print("the watch period is over")
+              sys.exit(0)
+          try:
+              rows = list(csv.DictReader(open("docs/paper-run-record.csv", encoding="utf-8")))
+          except FileNotFoundError:
+              rows = []
+          if not rows:
+              late = (today - START).days > 3
+              print("no record file yet" + (": the run never produced a line" if late else ", the first line is still due"))
+              sys.exit(1 if late else 0)
+          last = date.fromisoformat(rows[-1]["date"])
+          age = (today - last).days
+          print(f"{len(rows)} days recorded, newest {last}, {age} days old, routines clean that day {rows[-1]['routines_ok']}")
+          if age > MAX_AGE:
+              print(f"the paper run has not recorded a day for {age} days: check the PC, the LedgerbellPaperRun task and the keys")
+              sys.exit(1)
+          PY
