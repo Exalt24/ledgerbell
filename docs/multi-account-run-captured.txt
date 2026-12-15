@@ -1,0 +1,67 @@
+python scripts/multi_demo.py   (three made-up accounts on the local stand-in server, saved 2026-12-15; the commands are the real ledgerbell command line, run in one process)
+== three accounts, nothing traded yet
+$ ledgerbell accounts
+account  mode      equity      positions  day P&L vs yesterday's close  kill switch  last routine
+alpha    stand-in  100,000.00  0          +0.00 (+0.00%)                off          none yet
+beta     stand-in  250,000.00  0          +0.00 (+0.00%)                off          none yet
+gamma    stand-in  50,000.00   0          +0.00 (+0.00%)                off          none yet
+total              400,000.00  0          +0.00 (+0.00%)
+(exit code 0)
+
+== the open routine on every account, each under its own risk rules
+$ ledgerbell run open --no-model
+[alpha] open: done: 3 proposals considered at the open
+  buy 4 SPY (strategy) sent
+  buy 5 QQQ (strategy) sent
+  buy 13 AAPL (strategy) sent
+[beta] open: done: 3 proposals considered at the open
+  buy 9 SPY (strategy) sent
+  buy 11 QQQ (strategy) sent
+  buy 26 AAPL (strategy) sent
+[gamma] open: done: 2 proposals considered at the open
+  buy 2 SPY (strategy) sent
+  buy 2 QQQ (strategy) sent
+(exit code 0)
+$ ledgerbell accounts
+account  mode      equity      positions  day P&L vs yesterday's close  kill switch  last routine
+alpha    stand-in  100,000.00  3          +0.00 (+0.00%)                off          open done
+beta     stand-in  250,000.00  3          +0.00 (+0.00%)                off          open done
+gamma    stand-in  50,000.00   2          +0.00 (+0.00%)                off          open done
+total              400,000.00  8          +0.00 (+0.00%)
+(exit code 0)
+
+== beta's names fall 40 percent: beta's own loss limit (1 percent) engages beta's kill switch and nobody else's
+$ ledgerbell run midday --no-model
+[alpha] midday: done: 0 positions near their stop
+[beta] midday: done: daily loss limit hit, kill switch engaged
+[gamma] midday: done: 0 positions near their stop
+(exit code 0)
+$ ledgerbell accounts
+account  mode      equity      positions  day P&L vs yesterday's close  kill switch  last routine
+alpha    stand-in  100,000.00  3          +0.00 (+0.00%)                off          midday done
+beta     stand-in  244,172.00  0          -5,828.00 (-2.33%)            ENGAGED      midday done
+gamma    stand-in  50,000.00   2          +0.00 (+0.00%)                off          midday done
+total              394,172.00  5          -5,828.00 (-1.46%)
+(exit code 0)
+
+== a global kill stops every account
+$ ledgerbell kill --reason demo: stop everything
+[alpha] kill switch engaged
+[beta] kill switch engaged
+[gamma] kill switch engaged
+(exit code 0)
+$ ledgerbell accounts
+account  mode      equity      positions  day P&L vs yesterday's close  kill switch       last routine
+alpha    stand-in  100,000.00  0          +0.00 (+0.00%)                ENGAGED (global)  midday done
+beta     stand-in  244,172.00  0          -5,828.00 (-2.33%)            ENGAGED           midday done
+gamma    stand-in  50,000.00   0          +0.00 (+0.00%)                ENGAGED (global)  midday done
+total              394,172.00  0          -5,828.00 (-1.46%)
+(exit code 0)
+
+== the next open is refused on every account while the global kill is on
+$ ledgerbell run open --no-model
+[alpha] open: skipped: kill switch is engaged
+[beta] open: skipped: kill switch is engaged
+[gamma] open: skipped: kill switch is engaged
+global kill switch engaged: demo: stop everything
+(exit code 3)
