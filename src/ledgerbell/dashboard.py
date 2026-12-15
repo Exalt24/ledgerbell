@@ -62,3 +62,52 @@ def render(account: Account, positions: list[Position], events: list[dict], kill
 <h2>Bot activity</h2>
 <div class="wrap"><table><thead><tr><th>Time (UTC)</th><th>Routine</th><th>Event</th><th>Detail</th></tr></thead><tbody>{acts}</tbody></table></div>
 </main></body></html>"""
+
+
+def render_many(views: list) -> str:
+    """One page for every account: a summary table first, then each account's own block. Every value is escaped.
+
+    `views` are fleet.AccountView objects (name, mode, account, positions, events, kill, kill_scope, last, error).
+    """
+    summary = "".join(
+        f"<tr><td>{_e(v.name)}</td><td>{_e(v.mode)}</td>"
+        + (
+            f"<td class='n'>{v.account.equity:,.2f}</td><td class='n {_cls(v.account.day_pl)}'>{v.account.day_pl:+,.2f} ({v.account.day_pl_pct:+.2f}%)</td>"
+            f"<td class='n'>{len(v.positions)}</td>"
+            if v.account else f"<td colspan='3'>{_e(v.error or 'no figures')}</td>"
+        )
+        + f"<td>{_e('ENGAGED (' + v.kill_scope + ')' if v.kill else 'off')}</td>"
+        f"<td>{_e(' '.join(v.last[:2]) if v.last else 'nothing yet')}</td></tr>"
+        for v in views
+    )
+    blocks = []
+    for v in views:
+        banner = (
+            f'<div class="banner" role="alert">KILL SWITCH ENGAGED ({_e(v.kill_scope)}): {_e(v.kill.get("reason", ""))} '
+            f'({_e(v.kill.get("at", ""))}).</div>' if v.kill else ""
+        )
+        rows = "".join(
+            f"<tr><td>{_e(p.symbol)}</td><td class='n'>{p.qty}</td><td class='n'>{p.avg_entry_price:.2f}</td>"
+            f"<td class='n'>{p.current_price:.2f}</td><td class='n {_cls(p.unrealized_pl)}'>{p.unrealized_pl:+.2f}</td>"
+            f"<td class='n {_cls(p.unrealized_plpc)}'>{p.unrealized_plpc * 100:+.2f}%</td></tr>"
+            for p in v.positions
+        ) or "<tr><td colspan='6'>No open positions.</td></tr>"
+        acts = "".join(
+            f"<tr><td>{_e(e['ts'])}</td><td>{_e(e['routine'])}</td><td>{_e(e['event'])}</td>"
+            f"<td>{_e(json.dumps(e['data'], sort_keys=True, default=str)[:160])}</td></tr>"
+            for e in reversed(v.events[-15:])
+        ) or "<tr><td colspan='4'>Nothing logged yet.</td></tr>"
+        blocks.append(
+            f"<h2>{_e(v.name)}</h2>{banner}"
+            f"<div class=\"wrap\"><table><thead><tr><th>Symbol</th><th class=\"n\">Qty</th><th class=\"n\">Entry</th><th class=\"n\">Now</th>"
+            f"<th class=\"n\">P&amp;L</th><th class=\"n\">P&amp;L %</th></tr></thead><tbody>{rows}</tbody></table></div>"
+            f"<div class=\"wrap\"><table><thead><tr><th>Time (UTC)</th><th>Routine</th><th>Event</th><th>Detail</th></tr></thead><tbody>{acts}</tbody></table></div>"
+        )
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ledgerbell dashboard, {len(views)} accounts</title><style>{CSS}</style></head>
+<body><main>
+<h1>ledgerbell</h1><p class="sub">{len(views)} accounts. Each trades under its own risk rules and its own kill switch.</p>
+<div class="wrap"><table><thead><tr><th>Account</th><th>Mode</th><th class="n">Equity</th><th class="n">Change today</th><th class="n">Positions</th><th>Kill switch</th><th>Last routine</th></tr></thead><tbody>{summary}</tbody></table></div>
+{"".join(blocks)}
+</main></body></html>"""

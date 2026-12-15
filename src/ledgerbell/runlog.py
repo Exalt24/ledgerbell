@@ -19,6 +19,7 @@ import requests
 API = "https://api.airtable.com"
 
 FIELDS = ("Routine", "Run at", "Status", "Orders suggested", "Orders placed", "Orders refused", "Mode", "Summary")
+ACCOUNT_FIELD = "Account"  # a column the table needs only when more than one account exists (scripts/airtable_setup.py --with-account)
 
 
 class AirtableError(RuntimeError):
@@ -37,8 +38,15 @@ class RunRow:
     refused: int
     mode: str
     summary: str
+    account: str = ""  # empty with one account: the row has no Account column then
 
     def fields(self) -> dict:
+        row = self._base_fields()
+        if self.account:
+            row[ACCOUNT_FIELD] = self.account
+        return row
+
+    def _base_fields(self) -> dict:
         return {
             "Routine": self.routine,
             "Run at": self.at.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),

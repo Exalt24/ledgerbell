@@ -30,7 +30,7 @@ AIRTABLE_TOKEN = "pat-test-token"
 BASE_ID, TABLE_ID, TABLE_NAME = "appTESTBASE000001", "tblTESTTABLE0001", "Ledgerbell run log (test)"
 FIELD_TYPES = {
     "Routine": str, "Run at": str, "Status": str, "Orders suggested": int, "Orders placed": int, "Orders refused": int,
-    "Mode": str, "Summary": str,
+    "Mode": str, "Summary": str, "Account": str,  # the Account column exists in a table made with --with-account
 }
 QUOTES = {
     "AAPL": {"c": 191.25, "d": 1.25, "dp": 0.658, "h": 192.0, "l": 189.9, "o": 190.1, "pc": 190.0, "t": 1_762_700_000},

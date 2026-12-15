@@ -30,8 +30,10 @@ class Notifier:
         smtp_login: tuple[str, str] | None = None,
         env: dict[str, str] | None = None,
         ses_send: Callable[[AlertSettings, str, str], str] = ses.send,
+        account: str = "",
     ):
         self.s = settings
+        self.account = account  # named in every subject when several accounts share one alert channel
         self._smtp_factory = smtp_factory
         self._post = http_post
         self._login = smtp_login
@@ -41,6 +43,8 @@ class Notifier:
     def send(self, subject: str, body: str) -> list[str]:
         """Returns one problem string per channel that failed (empty list means all went out)."""
         problems: list[str] = []
+        if self.account:
+            subject = f"[{self.account}] {subject}"
         if self.s.email_to and self.s.smtp_host:
             try:
                 msg = EmailMessage()

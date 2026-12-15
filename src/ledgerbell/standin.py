@@ -326,7 +326,8 @@ class Book:
 
 
 class Handler(BaseHTTPRequestHandler):
-    book: Book
+    books: dict[str, tuple[str, Book]]  # key id -> (secret, that account's own book): every key sees only its own account
+    default_key: str
 
     def log_message(self, *args):  # silence the default stderr line per request
         pass
@@ -343,16 +344,23 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
-    def _authed(self) -> bool:
-        return self.headers.get("APCA-API-KEY-ID") == KEY and self.headers.get("APCA-API-SECRET-KEY") == SECRET
+    def _book_for_request(self) -> Book | None:
+        """The account the request's key pair belongs to, or None when the key is unknown or the secret is wrong."""
+        entry = self.books.get(self.headers.get("APCA-API-KEY-ID") or "")
+        if entry and entry[0] == self.headers.get("APCA-API-SECRET-KEY"):
+            return entry[1]
+        return None
 
     def _route(self, method: str) -> None:
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
-        b = self.book
-        if url.path.startswith("/__standin"):
-            return self._control(method, url.path, b)
-        if not self._authed():
+        if url.path.startswith("/__standin"):  # control endpoints pick an account with ?key=<key id>, the first account otherwise
+            entry = self.books.get(q.get("key", self.default_key))
+            if entry is None:
+                return self._send(404, {"message": "no such account key"})
+            return self._control(method, url.path, entry[1])
+        b = self._book_for_request()
+        if b is None:
             return self._send(401, {"message": "forbidden."})
         with b.lock:
             if method == "GET" and url.path == "/v2/account":
@@ -422,18 +430,40 @@ class Handler(BaseHTTPRequestHandler):
         self._route("DELETE")
 
 
-def start(port: int = 0, **book_args) -> tuple[ThreadingHTTPServer, Book]:
-    """Start the server on a background thread. Port 0 picks a free one: read it from server.server_port."""
-    book = Book(**book_args)
-    handler = type("BoundHandler", (Handler,), {"book": book})
+DEMO_ACCOUNTS = {  # three made-up accounts for the multi account demo and tests: key id -> secret and starting cash
+    "standin-key-alpha": {"secret": "standin-secret-alpha", "cash": 100_000.0},
+    "standin-key-beta": {"secret": "standin-secret-beta", "cash": 250_000.0},
+    "standin-key-gamma": {"secret": "standin-secret-gamma", "cash": 50_000.0},
+}
+
+
+def start(port: int = 0, accounts: dict[str, dict] | None = None, **book_args) -> tuple[ThreadingHTTPServer, Book]:
+    """Start the server on a background thread. Port 0 picks a free one: read it from server.server_port.
+
+    With no `accounts` it serves one account (KEY and SECRET) as ever. With `accounts` ({key id: {"secret": ..., optional Book
+    arguments such as "cash"}}) it serves one separate book per key id: orders, positions, cash and client_order_id memory are
+    not shared. The returned book is the first account's; `server.books` maps every key id to its book.
+    """
+    if accounts is None:
+        accounts = {KEY: {"secret": SECRET}}
+    books = {key: (opts["secret"], Book(**{**book_args, **{k: v for k, v in opts.items() if k != "secret"}})) for key, opts in accounts.items()}
+    first = next(iter(books))
+    handler = type("BoundHandler", (Handler,), {"books": books, "default_key": first})
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server.books = {key: entry[1] for key, entry in books.items()}  # type: ignore[attr-defined]
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, book
+    return server, books[first][1]
 
 
-def serve_forever(port: int) -> None:  # pragma: no cover - used by the `standin` command
-    server, _ = start(port)
-    print(f"stand-in Alpaca on http://127.0.0.1:{server.server_port} (key {KEY}, secret {SECRET}); Ctrl+C stops it")
+def serve_forever(port: int, demo_accounts: bool = False) -> None:  # pragma: no cover - used by the `standin` command
+    server, _ = start(port, DEMO_ACCOUNTS if demo_accounts else None)
+    if demo_accounts:
+        print(f"stand-in Alpaca on http://127.0.0.1:{server.server_port}, three accounts:")
+        for key, opts in DEMO_ACCOUNTS.items():
+            print(f"  key {key}, secret {opts['secret']}, cash {opts['cash']:,.0f}")
+        print("Ctrl+C stops it")
+    else:
+        print(f"stand-in Alpaca on http://127.0.0.1:{server.server_port} (key {KEY}, secret {SECRET}); Ctrl+C stops it")
     try:
         threading.Event().wait()
     except KeyboardInterrupt:

@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 from . import risk
 from .alerts import Notifier
@@ -49,22 +50,39 @@ class Desk:
 
     # -- kill switch --------------------------------------------------------------------------
 
-    def kill_engaged(self) -> bool:
+    @property
+    def label(self) -> str:
+        """The account's name when several exist, empty with one (so a single account's alerts and log rows read as ever)."""
+        return self.cfg.account_name if self.cfg.labelled else ""
+
+    def account_kill_engaged(self) -> bool:
         return self.cfg.kill_file.exists()
+
+    def global_kill_engaged(self) -> bool:
+        return self.cfg.global_kill_file.exists()
+
+    def kill_engaged(self) -> bool:
+        """This account's own KILL file, or the global one that stops every account."""
+        return self.account_kill_engaged() or self.global_kill_engaged()
 
     def kill_info(self) -> dict | None:
         if not self.kill_engaged():
             return None
+        flag = self.cfg.kill_file if self.account_kill_engaged() else self.cfg.global_kill_file
         try:
-            return json.loads(self.cfg.kill_file.read_text(encoding="utf-8"))
+            return json.loads(flag.read_text(encoding="utf-8"))
         except ValueError:
             return {"reason": "KILL file present", "at": ""}  # a person touched the file by hand
 
-    def engage_kill(self, reason: str, routine: str = "kill") -> dict:
-        """Stop everything. The flag is written FIRST so a broker error half way cannot leave trading enabled."""
+    def engage_kill(self, reason: str, routine: str = "kill", flag: Path | None = None) -> dict:
+        """Stop everything on this account. The flag is written FIRST so a broker error half way cannot leave trading enabled.
+
+        `flag` is the file to write: this account's own KILL file by default, the global one when every account is being stopped.
+        """
         info = {"reason": reason, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-        self.cfg.state_dir.mkdir(parents=True, exist_ok=True)
-        self.cfg.kill_file.write_text(json.dumps(info), encoding="utf-8")
+        flag = flag or self.cfg.kill_file
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.write_text(json.dumps(info), encoding="utf-8")
         problems: list[str] = []
         for label, call in (("cancel_orders", self.client.cancel_all_orders), ("close_positions", self.client.close_all_positions)):
             try:
@@ -103,6 +121,11 @@ class Desk:
 
     # -- the gateway --------------------------------------------------------------------------
 
+    def _cid(self, routine: str, today: date, symbol: str, side: str) -> str:
+        """The client_order_id: the routine, the date, the symbol and the side (so a rerun cannot double an order) and, once several
+        accounts are declared, the account's name (so two accounts asking for the same thing never share an id)."""
+        return f"{self.cfg.order_prefix}-{routine}-{today.isoformat()}-{symbol}-{side}"
+
     def execute(self, proposal: Proposal | OptionProposal, routine: str, today: date) -> Outcome:
         if isinstance(proposal, OptionProposal):
             return self._execute_option(proposal, routine, today)
@@ -118,7 +141,7 @@ class Desk:
         if not verdict.allowed:
             self.ledger.append(routine, "order_refused", **base, why=verdict.reasons)
             return Outcome(proposal, verdict, False)
-        cid = f"lb-{routine}-{today.isoformat()}-{proposal.symbol}-{proposal.side}"
+        cid = self._cid(routine, today, proposal.symbol, proposal.side)
         try:
             if proposal.side == "buy":
                 assert verdict.stop_price is not None  # a buy without a stop is not possible by construction
@@ -159,7 +182,7 @@ class Desk:
             self.ledger.append(routine, "order_refused", **base, why=verdict.reasons)
             return Outcome(proposal, verdict, False)
         assert verdict.limit_price is not None and verdict.stop_price is not None  # an entry without an exit is not possible by construction
-        cid = f"lb-{routine}-{today.isoformat()}-{proposal.contract}-{proposal.side}"
+        cid = self._cid(routine, today, proposal.contract, proposal.side)
         try:
             order = self.client.submit_option_entry(proposal.contract, verdict.qty, verdict.limit_price, cid)
         except AlpacaError as exc:
@@ -226,7 +249,7 @@ class Desk:
     def _fix_missing_stop(self, pos: Position, routine: str, today: date) -> str:
         option = is_option_symbol(pos.symbol)
         limit = (self.cfg.options.stop_premium_pct if option else self.cfg.risk.stop_loss_pct) / 100
-        cid = f"lb-{routine}-{today.isoformat()}-{pos.symbol}-stop"
+        cid = self._cid(routine, today, pos.symbol, "stop")
         try:
             if pos.unrealized_plpc <= -limit:
                 (self.client.submit_option_close if option else self.client.submit_exit)(pos.symbol, pos.qty, cid)
@@ -240,3 +263,26 @@ class Desk:
             self.ledger.append(routine, "stop_failed", symbol=pos.symbol, error=str(exc))
             self.notifier.send(f"Stop missing on {pos.symbol}", str(exc))
             return f"{pos.symbol}: could not fix the stop ({exc})"
+
+
+def kill_all(desks: list[Desk], reason: str, routine: str = "kill") -> list[dict]:
+    """Stop every account: each is flattened in turn through the shared global KILL file.
+
+    The first account's engage_kill writes that file before it calls any broker, so every other account is already blocked while
+    the first is being flattened. One account's broker being down never stops the others from being flattened: each engage_kill
+    records its own problems.
+    """
+    if not desks:
+        return []
+    flag = desks[0].cfg.global_kill_file
+    return [{"account": d.cfg.account_name, **d.engage_kill(reason, routine, flag=flag)} for d in desks]
+
+
+def clear_global_kill(desks: list[Desk]) -> bool:
+    """Lift the global kill (a person's decision). Accounts that were killed on their own stay killed."""
+    if not desks or not desks[0].cfg.global_kill_file.exists():
+        return False
+    desks[0].cfg.global_kill_file.unlink()
+    for d in desks:
+        d.ledger.append("unkill", "global_kill_cleared")
+    return True

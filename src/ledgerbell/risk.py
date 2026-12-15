@@ -34,6 +34,16 @@ def daily_loss_breached(account: Account, rules: RiskRules) -> bool:
     return account.last_equity > 0 and account.day_pl_pct <= -rules.daily_loss_limit_pct
 
 
+def portfolio_loss_breached(accounts: list[Account], limit_pct: float | None) -> bool:
+    """The accounts together are down at least the limit against yesterday's combined close. No limit set, or nothing to compare: False."""
+    if limit_pct is None:
+        return False
+    last = sum(a.last_equity for a in accounts)
+    if last <= 0:
+        return False
+    return 100.0 * (sum(a.equity for a in accounts) - last) / last <= -limit_pct
+
+
 def stop_price(price: float, rules: RiskRules) -> float:
     return round(price * (1 - rules.stop_loss_pct / 100), 2)
 

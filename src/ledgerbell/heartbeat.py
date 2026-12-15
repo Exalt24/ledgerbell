@@ -25,8 +25,28 @@ def build(rows: list[dict], kill_engaged: bool, mode: str, now: datetime | None 
     }
 
 
+def build_many(entries: list[dict], global_kill: bool, mode: str, now: datetime | None = None) -> dict:
+    """The same file for several accounts: the newest event of any account on top, then one line per account (name, last event, last
+    routine, kill state). `kill_engaged` is true when the global kill or any account's own kill is on. Still no figure and no symbol."""
+    beat = build([], False, mode, now)
+    newest = max((e for e in entries if e["last_event_at"]), key=lambda e: e["last_event_at"], default=None)
+    beat["last_event_at"] = newest["last_event_at"] if newest else None
+    beat["last_routine"] = newest["last_routine"] if newest else ""
+    beat["kill_engaged"] = global_kill or any(e["kill_engaged"] for e in entries)
+    beat["accounts"] = entries
+    return beat
+
+
 def write(cfg: Config, out: Path, now: datetime | None = None) -> dict:
-    beat = build(Ledger(cfg.ledger_file).read(limit=1), cfg.kill_file.exists(), cfg.mode, now)
+    if cfg.accounts:
+        entries = []
+        for sub in cfg.per_account():
+            row = build(Ledger(sub.ledger_file).read(limit=1), sub.kill_file.exists(), cfg.mode, now)
+            entries.append({"name": sub.account_name, "last_event_at": row["last_event_at"], "last_routine": row["last_routine"],
+                            "kill_engaged": sub.kill_file.exists()})
+        beat = build_many(entries, cfg.global_kill_file.exists(), cfg.mode, now)
+    else:
+        beat = build(Ledger(cfg.ledger_file).read(limit=1), cfg.kill_file.exists(), cfg.mode, now)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(beat, indent=2) + "\n", encoding="utf-8")
     return beat

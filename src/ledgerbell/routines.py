@@ -11,9 +11,9 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import agent, dashboard, options
+from . import agent, dashboard, fleet, options, risk
 from .alpaca import Account, AlpacaError, Position
-from .desk import Desk
+from .desk import Desk, kill_all
 from .marketdata import ProviderError
 from .occ import is_option_symbol
 from .risk import Proposal
@@ -248,7 +248,7 @@ def _log_run(desk: Desk, result: Result, now: datetime) -> None:
     """Append the run's summary row to Airtable when it is configured. A failing log never fails the routine."""
     if desk.runlog is None:
         return
-    row = RunRow(result.routine, now, result.status, result.suggested, result.placed, result.refused, desk.cfg.mode, result.summary)
+    row = RunRow(result.routine, now, result.status, result.suggested, result.placed, result.refused, desk.cfg.mode, result.summary, desk.label)
     try:
         record_id = desk.runlog.append(row)
     except Exception as exc:  # noqa: BLE001 - the log is a convenience, the trading day is not
@@ -276,3 +276,76 @@ def run(name: str, desk: Desk, now: datetime | None = None, runner: agent.ModelR
         raise
     _log_run(desk, result, now)
     return result
+
+
+# -- several accounts -----------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class AccountRun:
+    account: str
+    result: Result | None  # None when the routine crashed
+    error: str = ""  # the crash, as "ErrorType: message"
+
+
+def guard_portfolio(name: str, desks: list[Desk]) -> str | None:
+    """With a combined daily loss limit configured: when the accounts together are down past it, engage the global kill.
+
+    Returns the reason when it just did. Only while the market is open (outside it the figures are the last session's), and an
+    account whose broker does not answer is left out of the sum rather than stopping the check.
+    """
+    if not desks or desks[0].cfg.portfolio_loss_limit_pct is None or any(d.global_kill_engaged() for d in desks):
+        return None
+    try:
+        if not desks[0].client.clock().get("is_open"):
+            return None
+    except Exception:  # noqa: BLE001 - no clock, no guard this time: each account's own routine records its own problem
+        return None
+    accounts = []
+    for d in desks:
+        try:
+            accounts.append(d.client.account())
+        except Exception:  # noqa: BLE001
+            continue
+    if not risk.portfolio_loss_breached(accounts, desks[0].cfg.portfolio_loss_limit_pct):
+        return None
+    now_eq, was = sum(a.equity for a in accounts), sum(a.last_equity for a in accounts)
+    reason = (
+        f"combined daily loss limit hit: equity {now_eq:.2f} vs {was:.2f} at yesterday's close across {len(accounts)} accounts "
+        f"({100 * (now_eq - was) / was:.2f}%, limit {desks[0].cfg.portfolio_loss_limit_pct}%)"
+    )
+    kill_all(desks, reason, name)
+    return reason
+
+
+def run_all(name: str, desks: list[Desk], now: datetime | None = None, runner: agent.ModelRunner | None = None) -> list[AccountRun]:
+    """Run one routine on every account. A crash, a refusal or a broker error in one account is recorded for that account
+    (its own ledger and alert, from `run`) and never stops the next one."""
+    now = now or datetime.now(UTC)
+    if name not in ROUTINES:
+        raise ValueError(f"unknown routine {name!r}, choose from {', '.join(ROUTINES)}")
+    if name in {"open", "midday"}:
+        guard_portfolio(name, desks)
+    runs: list[AccountRun] = []
+    for desk in desks:
+        try:
+            runs.append(AccountRun(desk.cfg.account_name, run(name, desk, now, runner)))
+        except Exception as exc:  # noqa: BLE001 - run() already logged and alerted this account's crash: carry on with the others
+            runs.append(AccountRun(desk.cfg.account_name, None, f"{type(exc).__name__}: {exc}"))
+    if desks and desks[0].cfg.root_state_dir is not None:
+        root = desks[0].cfg.root_state_dir
+        root.mkdir(parents=True, exist_ok=True)
+        if name == "weekly":
+            (root / f"weekly-{now.astimezone(ZoneInfo(desks[0].cfg.timezone)).date().isoformat()}.txt").write_text(combined_weekly(runs), encoding="utf-8")
+        if name == "eod":
+            (root / "dashboard.html").write_text(dashboard.render_many([fleet.snapshot(fleet.Member(d.cfg, d)) for d in desks]), encoding="utf-8")
+    return runs
+
+
+def combined_weekly(runs: list[AccountRun]) -> str:
+    """One file for every account: each account's own weekly lines under its name."""
+    out = [f"Weekly review across {len(runs)} accounts."]
+    for r in runs:
+        out.append(f"\n== {r.account} ==")
+        out += r.result.lines if r.result else [f"routine crashed: {r.error}"]
+    return "\n".join(out)
