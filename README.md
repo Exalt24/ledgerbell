@@ -125,7 +125,7 @@ ledgerbell status
 ## Tests
 
 ```
-python -m pytest              # 373 tests, about three minutes
+python -m pytest              # 375 tests, about three minutes
 python scripts/mutants.py     # removes one guard at a time in a temp copy
 ```
 

@@ -499,3 +499,18 @@ def test_the_stand_in_control_endpoints_pick_an_account_by_key(three):
 def test_the_stand_in_with_no_accounts_still_serves_the_one_default_account(server):
     srv, book = server
     assert list(srv.books) == [standin.KEY] and srv.books[standin.KEY] is book
+
+
+def test_a_global_kill_names_an_account_it_could_not_reach_and_still_blocks_the_rest(three, conf, capsys, monkeypatch):
+    three.by["alpha"].execute(prop(qty=5), "open", TODAY)
+    monkeypatch.delenv("BETA_SECRET")
+    assert cli.main([*conf, "kill", "--reason", "stop"]) == 1
+    assert "[beta] could not be flattened" in capsys.readouterr().err
+    assert three.cfg.global_kill_file.exists() and three.by["gamma"].kill_engaged() and not three.books["alpha"].positions
+
+
+def test_a_global_kill_with_no_keys_set_at_all_still_writes_the_flag_and_exits_nonzero(three, conf, capsys, monkeypatch):
+    for k in ENV:
+        monkeypatch.delenv(k)
+    assert cli.main([*conf, "kill", "--reason", "stop"]) == 1
+    assert three.cfg.global_kill_file.exists() and json.loads(three.cfg.global_kill_file.read_text(encoding="utf-8"))["reason"] == "stop"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -175,9 +176,16 @@ def _command_multi(args: argparse.Namespace, cfg: cfgmod.Config, members: list[f
             results = [{"account": chosen[0].name, **chosen[0].desk.engage_kill(args.reason)}]
         else:
             results = kill_all(desks, args.reason)
+            if not desks:  # no account has keys: nothing can be flattened, but trading is still blocked once keys are set
+                flag = members[0].cfg.global_kill_file
+                flag.parent.mkdir(parents=True, exist_ok=True)
+                flag.write_text(json.dumps({"reason": args.reason, "at": datetime.now(UTC).isoformat(timespec="seconds")}), encoding="utf-8")
         for res in results:
             print(f"[{res['account']}] kill switch engaged" + (f", with problems: {res['problems']}" if res["problems"] else ""))
-        return 1 if any(res["problems"] for res in results) else 0
+        unreached = [m for m in chosen if m.desk is None]
+        for m in unreached:
+            print(f"[{m.name}] could not be flattened, it has no keys: {m.error}", file=sys.stderr)
+        return 1 if unreached or any(res["problems"] for res in results) else 0
     if args.cmd == "unkill":
         if not args.yes:
             print("refused: pass --yes to confirm a person is clearing the kill switch", file=sys.stderr)
