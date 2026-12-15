@@ -1,0 +1,22 @@
+scripts/mutants.py, the 17 breaks added for the several account isolation and the 2 older breaks whose anchors moved, run on 2026-12-15 against the 373 test suite (375 since). A first run of ten of them had one survivor: a global KILL write in kill_all that the first account's own engage_kill already makes before any broker call. That line was redundant, so it was removed with its break, and the property it was meant to guard (every other account is blocked while the first is flattened) is covered by test_the_global_kill_flag_is_written_before_any_broker_is_called.
+
+caught  desk.py: kill flag written first
+caught  desk.py: idempotent client order id
+caught  desk.py: an account's own kill file blocks that account
+caught  desk.py: the global kill file blocks every account
+caught  desk.py: the account name is in the client order id
+caught  routines.py: a crash in one account does not stop the others
+caught  routines.py: the combined loss limit engages the global kill
+caught  routines.py: the combined guard only looks while the market is open
+caught  config.py: each account has its own state folder
+caught  config.py: an account's override is applied
+caught  config.py: an account's watchlist override is applied
+caught  config.py: a key cannot be written where an environment variable name goes
+caught  config.py: a mistyped account setting is refused
+caught  risk.py: the combined loss limit counts the limit itself
+caught  alerts.py: an alert subject names its account
+caught  runlog.py: the run log row carries the account name
+caught  desk.py: a single account is never labelled
+caught  heartbeat.py: the status file lists every account
+caught  standin.py: a key only opens its own account with the right secret
+19 mutants: 19 caught, 0 survived, 0 stale
